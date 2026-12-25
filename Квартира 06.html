@@ -4,12 +4,27 @@
 @media(pointer:coarse){#pad{display:flex}}@media(max-width:720px){header,aside{top:8px}header{left:8px;display:grid;gap:3px;padding:9px 13px}b{font-size:18px}aside{right:8px}#map{width:125px}nav{bottom:10px;flex-wrap:wrap;width:96%;justify-content:center;gap:1px}button,select{padding:9px;font-size:12px}#help{bottom:155px}#pad{bottom:100px}}
 nav{max-width:96vw;flex-wrap:wrap;justify-content:center}
 @media(max-width:850px){nav{width:96%;bottom:10px;gap:2px;box-sizing:border-box}button,select{padding:10px 9px;font-size:13px}#pad{bottom:116px}#help{bottom:168px}}
+#scale{position:fixed;right:12px;bottom:var(--tools,100px);display:flex;align-items:center;padding:3px;background:#19221fed;border:1px solid #ffffff25;border-radius:18px;box-shadow:0 4px 16px #19140d26;touch-action:none}
+#scale button{height:44px;width:44px;padding:0;font:22px 'Segoe UI',sans-serif}
+#scale #zoomReset{width:53px;font:bold 14px 'Segoe UI',sans-serif;font-variant-numeric:tabular-nums;background:#f8ecd5;color:#252b24}
+#scale button:disabled{opacity:.42;cursor:default}
+#pad{bottom:var(--tools,100px);left:10px;gap:3px}
+#pad button{width:clamp(34px,10.5vw,46px);height:46px;padding:0}
+#help{bottom:calc(var(--tools,100px) + 60px);box-sizing:border-box;pointer-events:none}
+nav{bottom:calc(10px + env(safe-area-inset-bottom))}
+@media(max-width:365px){#scale{right:5px}#scale button{width:35px}#pad{left:5px}}
+@media(max-height:500px){#help{font-size:12px;line-height:1.4;padding:8px 12px;max-width:76vw}aside{padding:5px;top:8px;right:8px}#map{width:106px}header{top:8px;left:8px;padding:8px 12px}nav{bottom:5px}nav button,nav select{padding:8px;font-size:12px}}
 </style>
 <canvas id=view></canvas><header><small>КВАРТИРА 06</small><b id=room>Гостиная</b></header>
 <aside><canvas width=600 height=420 id=map title="Нажмите на комнату для перехода"></canvas></aside>
 <nav><button id=walk class=on>Прогулка</button><button id=topview>Сверху</button><select id=rooms aria-label="Перейти в комнату"></select><button id=variant>Зал · А</button><button id=lighting aria-label="Ночное освещение" aria-pressed="false" title="Включить ночное освещение (N)">☀ День</button><button id=shadows aria-label="Мягкие тени">Тени</button><button id=full title="Во весь экран">⛶</button><button id=info>?</button></nav>
 <div id=pad><button data-k=KeyA>←</button><button data-k=KeyW>↑</button><button data-k=KeyS>↓</button><button data-k=KeyD>→</button></div>
-<div id=help>WASD или стрелки — идти · Потяните мышью, чтобы осмотреться<br>Нажмите на дверцу или ящик, чтобы открыть или закрыть.</div>
+<div id=scale role=group aria-label="Масштаб">
+<button id=zoomOut aria-label="Отдалить">−</button>
+<button id=zoomReset title="Сбросить масштаб" aria-label="Сбросить масштаб">1×</button>
+<button id=zoomIn aria-label="Приблизить">+</button>
+</div>
+<div id=help>Потяните для обзора · Нажмите на пол, чтобы идти<br>Масштаб — двумя пальцами или колёсиком. Нажмите на цифру для сброса.</div>
 <script>/*The MIT License
 
 Copyright © 2010-2023 three.js authors
@@ -2128,7 +2143,8 @@ function batch(){
 batch()
 
 
-let dirty=true,above=false,angle=0,tilt=1.21,zoom=1,x=601,z=635,yaw=0,pitch=-.12,keys={},path=[],drag=null
+let dirty=true,above=false,angle=0,tilt=1.21,x=601,z=635,yaw=0,pitch=-.12,keys={},path=[],drag=null
+let walkZoom=1,planZoom=1,panX=0,panY=0
 let night=false,litRoom=-1
 const hdr=R.extensions.has('EXT_color_buffer_float')||R.extensions.has('EXT_color_buffer_half_float')
 const touchDevice=matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>1||/Android|iPad|iPhone/i.test(navigator.userAgent)
@@ -2178,7 +2194,7 @@ function mode(a){
  above=a;doors.forEach(g=>g.visible=!a);overview.value=+a;outside.visible=high.visible=ceil.visible=!a;setLighting(night)
  cabinetParts.forEach(g=>g.visible=!a);roomDoors.forEach(g=>g.visible=!a)
  $('walk').classList.toggle('on',!a);$('topview').classList.toggle('on',a);path=[];dirty=true
- $('help').hidden=true
+ clearPointers();showZoom();$('help').hidden=true
 }
 function jump(i){[,x,z,yaw]=rooms[i];pitch=i==7?-.19:i==6?-.043:i==8?-.52:i==3?-.16:-.14;mode(false)}
 $('rooms').onchange=e=>jump(+e.target.value)
@@ -2186,7 +2202,10 @@ $('walk').onclick=()=>mode(false);$('topview').onclick=()=>mode(true)
 let alt=false
 $('variant').onclick=()=>{alt=!alt;accent.color.setHex(alt?0xc2a38b:0x4e6760);accentTrim.color.setHex(alt?0xd1b49c:0x607a70);sofa.color.setHex(alt?0x374f58:0x8c845e);contrastCushion.color.setHex(alt?moss:navy);$('variant').textContent=alt?'Зал · Б':'Зал · А';dirty=true}
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
-$('info').onclick=()=>{$('help').innerHTML=above?'Потяните для вращения · Колесо — масштаб<br>Нажмите на пол, чтобы встать в выбранной точке':'WASD или стрелки — идти · Потяните мышью для обзора<br>Нажмите на дверцу или ящик для открытия и закрытия<br>Межкомнатные двери открываются при приближении<br>Щелчок по полу — идти · Пробел — вид сверху';$('help').hidden=!$('help').hidden}
+$('info').onclick=()=>{
+ $('help').innerHTML=(above?'Потяните для вращения · Двумя пальцами сдвигайте увеличенный план<br>Нажмите на пол, чтобы перейти в комнату':'WASD или стрелки — идти · Потяните для обзора<br>Нажмите на пол для перехода, на дверцу или ящик для открытия')+'<br>Масштаб — двумя пальцами, колёсиком или кнопками − и +. Нажмите на цифру для сброса.'
+ $('help').hidden=!$('help').hidden
+}
 setTimeout(()=>$('help').hidden=true,7500)
 let map=$('map'),ctx=map.getContext('2d')
 function drawMap(){
@@ -2217,16 +2236,67 @@ onkeydown=e=>{if(e.target.tagName=='SELECT'&&e.code.startsWith('Arrow'))e.target
  if(e.code=='Space'){e.preventDefault();if(!e.repeat)mode(!above);return}
  if(+e.key>0&&+e.key<10)jump(+e.key-1)
  keys[e.code]=true}
-onkeyup=e=>keys[e.code]=false;onblur=()=>{keys={};drag=null}
+onkeyup=e=>keys[e.code]=false;onblur=()=>{keys={};clearPointers()}
 document.querySelectorAll('#pad button').forEach(b=>{b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);keys[b.dataset.k]=true};b.onlostpointercapture=()=>keys[b.dataset.k]=false})
 let canvas=$('view'),clamp=(n,a,b)=>Math.max(a,Math.min(n,b))
-canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,0];$('help').hidden=true}
-canvas.onpointermove=e=>{if(!drag)return
+const pointers=new Map(),scaleValue=()=>above?planZoom:walkZoom
+function showZoom(){
+ let value=scaleValue()
+ $('zoomReset').textContent=Number(value.toFixed(2)).toString().replace('.',',')+'×'
+ $('zoomOut').disabled=value<=(above?.5:.7)
+ $('zoomIn').disabled=value>=(above?5:3)
+}
+function setZoom(value,fromX=0,fromY=0,toX=fromX,toY=fromY){
+ let old=scaleValue()
+ if(above){
+  planZoom=clamp(value,.5,5)
+  let bound=Math.max(0,(planZoom-1)/2)
+  panX=clamp((panX+fromX)*planZoom/old-toX,-bound,bound)
+  panY=clamp((panY+fromY)*planZoom/old-toY,-bound,bound)
+ }else{
+  walkZoom=clamp(value,.7,3)
+  // Keep the detail between the fingers in view without moving through furniture.
+  let k=2*Math.tan(cam.fov*pi/360)
+  yaw+=Math.atan(fromX*k*cam.aspect/old)-Math.atan(toX*k*cam.aspect/walkZoom)
+  pitch=clamp(pitch+Math.atan(toY*k/walkZoom)-Math.atan(fromY*k/old),-1.44,1.38)
+ }
+ showZoom();dirty=true;$('help').hidden=true
+ if(!drag)reflectionEpoch++
+}
+$('zoomIn').onclick=()=>setZoom(scaleValue()+.25)
+$('zoomOut').onclick=()=>setZoom(scaleValue()-.25)
+$('zoomReset').onclick=()=>setZoom(1)
+function positionTools(){
+ const top=document.querySelector('nav').getBoundingClientRect().top
+ document.documentElement.style.setProperty('--tools',(innerHeight-top+10)+'px')
+}
+new ResizeObserver(positionTools).observe(document.querySelector('nav'))
+positionTools();showZoom()
+function clearPointers(){pointers.clear();drag=null}
+function span(){
+ let [a,b]=pointers.values()
+ return [Math.max(8,Math.hypot(a[0]-b[0],a[1]-b[1])),(a[0]+b[0])/(2*innerWidth)-.5,(a[1]+b[1])/(2*innerHeight)-.5]
+}
+canvas.onpointerdown=e=>{
+ canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY])
+ drag=[e.clientX,e.clientY,pointers.size>1?Infinity:0];$('help').hidden=true
+ if(pointers.size>1)path=[]
+}
+canvas.onpointermove=e=>{if(!drag||!pointers.has(e.pointerId))return
+ let before=pointers.size===2?span():null
+ pointers.set(e.pointerId,[e.clientX,e.clientY])
+ if(before){
+  let after=span()
+  setZoom(scaleValue()*after[0]/before[0],before[1],before[2],after[1],after[2]);return
+ }
+ if(pointers.size>2)return
  let dx=e.clientX-drag[0],dy=e.clientY-drag[1];drag=[e.clientX,e.clientY,drag[2]+Math.abs(dx)+Math.abs(dy)]
  if(above){angle-=dx*.006;tilt=clamp(tilt+dy*.005,.42,1.569)}
- else{yaw+=dx*.004;pitch=clamp(pitch-dy*.004,-1.44,1.38)}
+ else{yaw+=dx*.004/walkZoom;pitch=clamp(pitch-dy*.004/walkZoom,-1.44,1.38)}
  dirty=true}
 canvas.onpointerup=e=>{
+ if(pointers.size&&!pointers.delete(e.pointerId))return
+ if(pointers.size){drag=[...pointers.values().next().value,Infinity];return}
  if(drag&&drag[2]<6){let ray=new T.Raycaster();ray.setFromCamera(new T.Vector2(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2),cam)
  if(!above){
   let parts=cabinetParts.concat(roomDoors),hit=ray.intersectObjects(parts,true)[0]
@@ -2240,8 +2310,13 @@ canvas.onpointerup=e=>{
  let p=ray.ray.intersectPlane(new T.Plane(new T.Vector3(0,1,0),0),new T.Vector3())
  if(p&&((p.x>158&&p.x<1338&&p.z>214&&p.z<817)||(p.x>bL&&p.x<bR&&p.z>bZ&&p.z<=214))){if(above){if(free(p.x,p.z)){x=p.x;z=p.z;yaw=rooms[zone(x,z)][3];pitch=-.17;mode(false)}else jump(zone(p.x,p.z))}else route(p.x,p.z)}}
  drag=null}
-canvas.onpointercancel=()=>drag=null
-canvas.onwheel=e=>{if(above){zoom=clamp(zoom*Math.exp(e.deltaY*.001),.45,2);dirty=true}}
+canvas.onpointercancel=clearPointers
+canvas.onlostpointercapture=e=>{if(pointers.has(e.pointerId))clearPointers()}
+canvas.onwheel=e=>{
+ e.preventDefault()
+ let pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?innerHeight:1)
+ setZoom(scaleValue()*Math.exp(-clamp(pixels,-300,300)*.0015),e.clientX/innerWidth-.5,e.clientY/innerHeight-.5)
+}
 // Avoid depth resolves and depth sampling on mobile GPUs. The scene still uses
 // a depth buffer for visibility and baked lighting for contact shadows.
 function makeTarget(){
@@ -2307,7 +2382,7 @@ $('shadows').onclick=()=>{
  try{localStorage.setItem(shadowKey,softShadows?'soft':'full')}catch(e){}
 }
 function resize(){let budget=softShadows?(renderMotion?850000:1550000):(renderMotion?1150000:2100000),f=Math.min(devicePixelRatio,1.25,Math.sqrt(budget/(innerWidth*innerHeight)));R.setPixelRatio(f);R.setSize(innerWidth,innerHeight);rt.setSize(canvas.width,canvas.height);post.uniforms.size.value.set(canvas.width,canvas.height);cam.aspect=innerWidth/innerHeight;dirty=true;reflectionEpoch++}
-onresize=resize;resize()
+onresize=()=>{clearPointers();resize();positionTools()};resize()
 // Accumulate subpixel camera and area-sun samples after navigation stops.
 const samples=[[0,0],[.32,-.34],[-.32,.34],[-.34,-.32]]
 let stillSince=0,pass=0
@@ -2324,11 +2399,19 @@ function render(sample=0){
  updateRoomLight(id)
  roomLight.position.copy(roomLampOrigin)
  mirrors.forEach((m,i)=>m.visible=!above&&([4,1,6,0][i]==id||(i==2&&id==5&&x>1036&&z>474&&z<686)))
- cam.fov=above?36:67+Math.max(0,1-Math.hypot(x-1206,z-693)/87)*33+Math.max(0,1-Math.hypot(x-1181,z-614)/72)*17;cam.updateProjectionMatrix()
- if(above){let d=Math.max(1650,2270/cam.aspect)*zoom;cam.position.set(748+d*Math.sin(angle)*Math.cos(tilt),d*Math.sin(tilt)+20,422+d*Math.cos(angle)*Math.cos(tilt));cam.lookAt(748,20,422)}
+ cam.fov=above?36:67+Math.max(0,1-Math.hypot(x-1206,z-693)/87)*33+Math.max(0,1-Math.hypot(x-1181,z-614)/72)*17
+ cam.zoom=scaleValue()
+ if(above){
+  // Fit portrait screens without moving the plan past the far clipping plane.
+  let fit=Math.max(1650,2270/cam.aspect),d=Math.min(3800,fit)
+  cam.zoom*=d/fit
+  cam.position.set(748+d*Math.sin(angle)*Math.cos(tilt),d*Math.sin(tilt)+20,422+d*Math.cos(angle)*Math.cos(tilt));cam.lookAt(748,20,422)
+ }
  else{cam.position.set(x,145,z);cam.rotation.set(pitch,-yaw,0,'YXZ')}
- if(sample)cam.setViewOffset(canvas.width,canvas.height,jx,jy,canvas.width,canvas.height)
- post.uniforms.factor.value=canvas.height*15/Math.tan(cam.fov*pi/360)
+ if(above)cam.setViewOffset(canvas.width,canvas.height,panX*canvas.width,panY*canvas.height,canvas.width,canvas.height)
+ else if(sample)cam.setViewOffset(canvas.width,canvas.height,jx,jy,canvas.width,canvas.height)
+ else cam.clearViewOffset()
+ post.uniforms.factor.value=canvas.height*15*cam.zoom/Math.tan(cam.fov*pi/360)
  R.setRenderTarget(rt);R.render(scene,cam);R.setRenderTarget(null);R.autoClear=!sample;R.render(quad,screenCam);R.autoClear=true
  if(sample)cam.clearViewOffset();else drawMap()
  dirty=false
@@ -2359,7 +2442,7 @@ function frame(t){let dt=Math.min(.06,(t-last)/1000);last=t
  partsMoving=animating
  let u=+(keys.KeyW||keys.ArrowUp||false)-(keys.KeyS||keys.ArrowDown||false),v=+(keys.KeyD||keys.ArrowRight||false)-(keys.KeyA||keys.ArrowLeft||false)
  if(u||v){dirty=true;path=[];$('help').hidden=true
- if(above){angle+=v*dt;zoom=clamp(zoom-u*dt,.45,2)}
+ if(above){angle+=v*dt;if(u)setZoom(planZoom*Math.exp(u*dt))}
  else{let d=dt*(keys.ShiftLeft?205:121)/Math.hypot(u,v),a=d*(u*Math.sin(yaw)+v*Math.cos(yaw)),b=d*(-u*Math.cos(yaw)+v*Math.sin(yaw));if(free(x+a,z))x+=a;if(free(x,z+b))z+=b}}
  if(path.length&&!above){let [a,b]=path[0],l=Math.hypot(a-x,b-z),k=Math.min(1,dt*139/l);x+=(a-x)*k;z+=(b-z)*k;if(k==1)path.shift();dirty=true}
  let moving=!!(u||v||drag||path.length||animating)
