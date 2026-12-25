@@ -2,10 +2,12 @@
 <style>
 *{box-sizing:border-box;user-select:none}body{margin:0;background:#ede8df;color:#fff;font:14px 'Segoe UI',sans-serif;overflow:hidden}canvas{touch-action:none}#view{display:block;cursor:grab}#view:active{cursor:grabbing}header,nav,aside,#help,#pad{position:fixed;display:flex;align-items:center;gap:6px}header,nav,aside,#help{background:#19221fed;box-shadow:0 6px 26px #19140d26;border:1px solid #ffffff25;border-radius:20px;backdrop-filter:blur(15px);padding:6px}header{top:22px;left:22px;padding:12px 19px;gap:15px}small{color:#e6c997;letter-spacing:2px;font-weight:600;font-size:10px}b{font:23px Georgia}button,select{font:inherit;border:0;border-radius:14px;padding:11px 15px;cursor:pointer;background:transparent;color:inherit}option{color:#222}button:hover,select:hover{background:#ffffff20}.on{background:#f8ecd5!important;color:#252b24}nav{bottom:24px;left:50%;transform:translateX(-50%);white-space:nowrap}aside{right:22px;top:22px;flex-direction:column;padding:10px}#map{width:195px;cursor:pointer}#help{bottom:90px;left:50%;transform:translateX(-50%);padding:14px 20px;line-height:1.75;max-width:92vw;width:max-content}#pad{display:none;bottom:94px;left:15px}#pad button{background:#19221fbf;touch-action:none;font-size:19px}#help[hidden]{display:none}
 @media(pointer:coarse){#pad{display:flex}}@media(max-width:720px){header,aside{top:8px}header{left:8px;display:grid;gap:3px;padding:9px 13px}b{font-size:18px}aside{right:8px}#map{width:125px}nav{bottom:10px;flex-wrap:wrap;width:96%;justify-content:center;gap:1px}button,select{padding:9px;font-size:12px}#help{bottom:155px}#pad{bottom:100px}}
+nav{max-width:96vw;flex-wrap:wrap;justify-content:center}
+@media(max-width:850px){nav{width:96%;bottom:10px;gap:2px;box-sizing:border-box}button,select{padding:10px 9px;font-size:13px}#pad{bottom:116px}#help{bottom:168px}}
 </style>
 <canvas id=view></canvas><header><small>КВАРТИРА 06</small><b id=room>Гостиная</b></header>
 <aside><canvas width=600 height=420 id=map title="Нажмите на комнату для перехода"></canvas></aside>
-<nav><button id=walk class=on>Прогулка</button><button id=topview>Сверху</button><select id=rooms aria-label="Перейти в комнату"></select><button id=variant>Зал · А</button><button id=lighting aria-label="Ночное освещение" aria-pressed="false" title="Включить ночное освещение (N)">☀ День</button><button id=full title="Во весь экран">⛶</button><button id=info>?</button></nav>
+<nav><button id=walk class=on>Прогулка</button><button id=topview>Сверху</button><select id=rooms aria-label="Перейти в комнату"></select><button id=variant>Зал · А</button><button id=lighting aria-label="Ночное освещение" aria-pressed="false" title="Включить ночное освещение (N)">☀ День</button><button id=shadows aria-label="Мягкие тени">Тени</button><button id=full title="Во весь экран">⛶</button><button id=info>?</button></nav>
 <div id=pad><button data-k=KeyA>←</button><button data-k=KeyW>↑</button><button data-k=KeyS>↓</button><button data-k=KeyD>→</button></div>
 <div id=help>WASD или стрелки — идти · Потяните мышью, чтобы осмотреться<br>Нажмите на дверцу или ящик, чтобы открыть или закрыть.</div>
 <script>/*The MIT License
@@ -689,7 +691,7 @@ function mat(c,kind){
  vec2 hit=wp.xy+refl.xy*(214.-wp.z)/min(-.01,refl.z);
  float dx=min(min(abs(hit.x-298.),abs(hit.x-590.)),min(abs(hit.x-915.),abs(hit.x-1190.)));
  float shine=(1.-smoothstep(15.,110.,dx))*(1.-smoothstep(32.,134.,abs(hit.y-150.)))*step(refl.z,-.02)*step(215.,wp.z);
- float fres=pow(1.-abs(dot(n,normalize(cameraPosition-wp))),3.);
+ float fres=pow(max(0.,1.-abs(dot(n,normalize(cameraPosition-wp)))),3.);
  outgoingLight+=vec3(.98,.95,.89)*(shine*(.04+fres*.48)+.018)*(1.-roughnessFactor)*oc*daylight;
  if(fiber>0.){
  float edge=pow(1.-clamp(abs(dot(n,normalize(cameraPosition-wp))),0.,1.),3.);
@@ -2128,11 +2130,25 @@ batch()
 
 let dirty=true,above=false,angle=0,tilt=1.21,zoom=1,x=601,z=635,yaw=0,pitch=-.12,keys={},path=[],drag=null
 let night=false,litRoom=-1
+const hdr=R.extensions.has('EXT_color_buffer_float')||R.extensions.has('EXT_color_buffer_half_float')
+const touchDevice=matchMedia('(pointer: coarse)').matches||navigator.maxTouchPoints>1||/Android|iPad|iPhone/i.test(navigator.userAgent)
+const shadowKey='apartment06-shadows'
+let softShadows=touchDevice||!hdr
+try{
+ const saved=localStorage.getItem(shadowKey)
+ if(saved==='soft'||saved==='full')softShadows=saved==='soft'
+}catch(e){}
+if(!hdr)for(const m of mirrors)m.getRenderTarget().texture.type=T.UnsignedByteType
 const roomLampOrigin=new T.Vector3()
 function setLighting(isNight){
  night=!!isNight;daylight.value=night?.018:1;practicalLight.value=night?1:.48
- sun.intensity=above?1.3:night?0:3.2;skyLight.intensity=above?.48:night?.035:.48;fill.intensity=above?.25:night?.025:.25
- sun.castShadow=above||!night
+ sun.intensity=above?1.3:night?0:softShadows?.42:3.2;skyLight.intensity=above?.48:night?.035:.48;fill.intensity=above?.25:night?.025:.25
+ R.shadowMap.enabled=!softShadows
+ sun.castShadow=!softShadows&&(above||!night)
+ roomLight.castShadow=!softShadows
+ $('shadows').textContent=softShadows?'Тени · мягкие':'Тени · полные'
+ $('shadows').setAttribute('aria-pressed',String(softShadows))
+ $('shadows').title=softShadows?'Включить динамические тени':'Убрать полосы и упростить тени'
  bg.material.color.setRGB(...(night?[.018,.027,.049]:[1.4,1.4,1.4]))
  scene.background.setHex(night&&!above?0x101a2b:0xeee9df)
  glow.color.setRGB(...(night?[6.2,4.0,2.1]:[4.4,3.8,2.8]))
@@ -2226,16 +2242,30 @@ canvas.onpointerup=e=>{
  drag=null}
 canvas.onpointercancel=()=>drag=null
 canvas.onwheel=e=>{if(above){zoom=clamp(zoom*Math.exp(e.deltaY*.001),.45,2);dirty=true}}
-const rt=new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1),type:T.HalfFloatType,samples:2})
+// Avoid depth resolves and depth sampling on mobile GPUs. The scene still uses
+// a depth buffer for visibility and baked lighting for contact shadows.
+function makeTarget(){
+ return new T.WebGLRenderTarget(1,1,{
+  depthTexture:softShadows?null:new T.DepthTexture(1,1,T.UnsignedIntType),
+  type:hdr?T.HalfFloatType:T.UnsignedByteType,samples:softShadows||!hdr?0:2
+ })
+}
+let rt=makeTarget()
 let quad=new T.Scene(),screenCam=new T.OrthographicCamera(-1,1,1,-1,0,1)
 const weight={value:1},motionQuality={value:0};let renderMotion=false,lastMotion=0
 let post=new T.ShaderMaterial({transparent:true,depthTest:false,depthWrite:false,uniforms:{blendWeight:weight,quality:motionQuality,picture:{value:rt.texture},dep:{value:rt.depthTexture},size:{value:new T.Vector2()},factor:{value:1}},vertexShader:'varying vec2 v;void main(){v=uv; gl_Position=vec4(position.xy,0.,1.);}',fragmentShader:`
-varying vec2 v; uniform float blendWeight,quality; uniform sampler2D picture,dep; uniform vec2 size;uniform float factor;
-float depth(vec2 p){return 10400./(5200.-texture2D(dep,p).x*5198.);}
+varying vec2 v; uniform float blendWeight,quality; uniform highp sampler2D picture; uniform vec2 size;uniform float factor;
+#ifndef SOFT_SHADOWS
+uniform highp sampler2D dep;
+highp float depth(vec2 p){return 2./(1.-texture2D(dep,p).x*(5198./5200.));}
+#endif
 void main(){
- float d=depth(v),a=0.;vec3 col=texture2D(picture,v).rgb;
+ vec3 col=texture2D(picture,v).rgb;
+ vec2 dir=vec2(1.,0.);
+ #ifndef SOFT_SHADOWS
+ float d=depth(v),a=0.;
  float r=clamp(factor/d,3.,95.);
- vec2 dir=vec2(1.,0.);float n=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+ float n=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
  for(int i=0;i<16;i++){
  if(float(i)>=mix(6.,16.,quality))break;
  dir=mat2(-.737,.676,-.676,-.737)*dir;
@@ -2244,6 +2274,7 @@ void main(){
  a+=smoothstep(.15,2.+f*5.,h+k)*(1.-smoothstep(4.,38.,max(abs(h),abs(k))));
  }
  col*=1.-min(.30,a*.026);
+ #endif
  vec3 halo=vec3(0.);
  for(int i=0;i<12;i++){
  if(float(i)>=mix(4.,12.,quality))break;
@@ -2261,7 +2292,21 @@ void main(){
  #include <colorspace_fragment>
 }`})
 quad.add(new T.Mesh(new T.PlaneGeometry(2,2),post))
-function resize(){let budget=renderMotion?1150000:2100000,f=Math.min(devicePixelRatio,1.25,Math.sqrt(budget/(innerWidth*innerHeight)));R.setPixelRatio(f);R.setSize(innerWidth,innerHeight);rt.setSize(canvas.width,canvas.height);post.uniforms.size.value.set(canvas.width,canvas.height);cam.aspect=innerWidth/innerHeight;dirty=true;reflectionEpoch++}
+function configureShadows(){
+ cam.near=softShadows?5:2
+ post.defines=softShadows?{SOFT_SHADOWS:1}:{}
+ post.needsUpdate=true
+ post.uniforms.picture.value=rt.texture
+ post.uniforms.dep.value=rt.depthTexture
+}
+configureShadows()
+$('shadows').onclick=()=>{
+ softShadows=!softShadows
+ rt.dispose();rt=makeTarget();configureShadows()
+ setLighting(night);resize()
+ try{localStorage.setItem(shadowKey,softShadows?'soft':'full')}catch(e){}
+}
+function resize(){let budget=softShadows?(renderMotion?850000:1550000):(renderMotion?1150000:2100000),f=Math.min(devicePixelRatio,1.25,Math.sqrt(budget/(innerWidth*innerHeight)));R.setPixelRatio(f);R.setSize(innerWidth,innerHeight);rt.setSize(canvas.width,canvas.height);post.uniforms.size.value.set(canvas.width,canvas.height);cam.aspect=innerWidth/innerHeight;dirty=true;reflectionEpoch++}
 onresize=resize;resize()
 // Accumulate subpixel camera and area-sun samples after navigation stops.
 const samples=[[0,0],[.32,-.34],[-.32,.34],[-.34,-.32]]
@@ -2271,7 +2316,7 @@ function render(sample=0){
  reflectionTick++;reflectionMoving=renderMotion;motionQuality.value=renderMotion?0:1
  let [jx,jy]=samples[sample]
  if(sample||sun.position.x!==452){
- sun.position.set(452+jx*29,645+jy*26,-480)
+ sun.position.set(softShadows?452:452+jx*29,softShadows?645:645+jy*26,-480)
  R.shadowMap.needsUpdate=true
  }
  weight.value=1/(sample+1)
